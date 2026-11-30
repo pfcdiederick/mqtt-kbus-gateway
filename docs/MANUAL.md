@@ -1290,7 +1290,8 @@ same steps.
 4. **3.3: COM1**, module descriptors (750-450), the 750-671 driver and the
    write watchdog. **3.4: register reads** (`ai/<n>/status`, `reg/get`). **3.4.1: hang detector** with diagnosis files (diagnosis only, no automatic
    recovery) and `tools/kbus-status.sh`. **3.5.0: COM1 interface RS-232 /
-   RS-485** over MQTT and on the KBUS Manager page.
+   RS-485** over MQTT and on the KBUS Manager page. **3.5.1**: the CODESYS test project
+   (`codesys/MqttKbusGateway.project`) in the repository, prompt files removed.
 5. **mqtt-iec104**: IEC 104 gateway with a YAML mapping, based on the
    standalone `docker-mqtt-104` project; **mqtt-modbus**: Modbus TCP
    bridge with a YAML configuration, based on `docker-mqtt-modbus`.
