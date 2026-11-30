@@ -143,5 +143,3 @@ and the 750-495 function block's in/out variables to its declaration.
   `kbus/module/2/out/set`. The KBUS Manager page cannot write it.
 - **Diagnosis:** `mosquitto_sub -h <pfc-ip> -t kbus/module/2/in -F "%U %x"`
   (time + 24 bytes in hex).
-
-[PROMPT-serial-for-Fable.md](PROMPT-serial-for-Fable.md): ready-to-paste task for Fable in CODESYS (MCP): COM1 and the 750-652 over MQTT with the standard WAGO function blocks, COM1 settings from CODESYS, and finding out how the 750-652 settings can be changed.
