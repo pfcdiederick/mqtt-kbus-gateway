@@ -39,7 +39,7 @@ static int env_int(const char *name, int def, int min, int max)
 // environment and the settings file.
 static int valid_baud(int b)
 {
-    static const int ok[] = { 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400 };
+    static const int ok[] = { 300, 600, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600 };
     for (size_t i = 0; i < sizeof(ok) / sizeof(ok[0]); ++i)
         if (ok[i] == b)
             return 1;
@@ -100,9 +100,14 @@ void config_load(gw_config_t *cfg)
     cfg->rt_priority    = env_int("KBUS_PRIORITY", 40, 0, 99);
     cfg->simulation     = env_int("KBUS_SIMULATION", 0, 0, 1);
     cfg->serial_device  = env_str_empty("SERIAL_DEVICE", cfg->simulation ? "" : "/dev/serial");
-    cfg->serial_baud    = env_int("SERIAL_BAUD", 19200, 1200, 230400);
+    cfg->serial_baud    = env_int("SERIAL_BAUD", 19200, 300, 921600);
     snprintf(cfg->serial_format, sizeof(cfg->serial_format), "%.3s", env_str("SERIAL_FORMAT", "8E1"));
     cfg->serial_frame_gap_ms = env_int("SERIAL_FRAME_GAP_MS", 10, 1, 1000);
+    snprintf(cfg->serial_mode, sizeof(cfg->serial_mode), "%s", env_str("SERIAL_MODE", ""));
+    if (cfg->serial_mode[0] && strcmp(cfg->serial_mode, "rs232") && strcmp(cfg->serial_mode, "rs485")) {
+        LOG_WARN("SERIAL_MODE='%s' is invalid (rs232 or rs485), the firmware setting is kept", cfg->serial_mode);
+        cfg->serial_mode[0] = '\0';
+    }
     if (!valid_baud(cfg->serial_baud)) {
         LOG_WARN("SERIAL_BAUD=%d is not a standard baud rate, using 19200", cfg->serial_baud);
         cfg->serial_baud = 19200;
@@ -138,6 +143,7 @@ static int  stored_cycle_ms;
 static int  stored_serial_baud;
 static char stored_serial_format[4];
 static int  stored_serial_gap;
+static char stored_serial_mode[8];
 
 int config_load_stored(gw_config_t *cfg)
 {
@@ -173,6 +179,14 @@ int config_load_stored(gw_config_t *cfg)
                 cfg->serial_frame_gap_ms = stored_serial_gap = v;
             } else {
                 LOG_WARN("%s: SERIAL_FRAME_GAP_MS=%d out of range 1..1000, ignored", cfg->settings_store, v);
+                rc = -1;
+            }
+        } else if (sscanf(line, "SERIAL_MODE=%7s", fmt) == 1) {
+            if (!strcmp(fmt, "rs232") || !strcmp(fmt, "rs485")) {
+                snprintf(stored_serial_mode, sizeof(stored_serial_mode), "%s", fmt);
+                snprintf(cfg->serial_mode, sizeof(cfg->serial_mode), "%s", fmt);
+            } else {
+                LOG_WARN("%s: SERIAL_MODE=%s invalid, ignored", cfg->settings_store, fmt);
                 rc = -1;
             }
         } else if (sscanf(line, "SERIAL_FORMAT=%7s", fmt) == 1) {
@@ -211,6 +225,8 @@ static int store_settings(const gw_config_t *cfg)
         fprintf(f, "SERIAL_FORMAT=%s\n", stored_serial_format);
     if (stored_serial_gap)
         fprintf(f, "SERIAL_FRAME_GAP_MS=%d\n", stored_serial_gap);
+    if (stored_serial_mode[0])
+        fprintf(f, "SERIAL_MODE=%s\n", stored_serial_mode);
     if (fflush(f) != 0 || fsync(fileno(f)) != 0 || fclose(f) != 0 || rename(tmp, cfg->settings_store) != 0) {
         LOG_WARN("cannot store the settings in %s: %s", cfg->settings_store, strerror(errno));
         unlink(tmp);
@@ -234,6 +250,12 @@ int config_store_serial(const gw_config_t *cfg, int baud, const char *format, in
         snprintf(stored_serial_format, sizeof(stored_serial_format), "%.3s", format);
     if (frame_gap_ms)
         stored_serial_gap = frame_gap_ms;
+    return store_settings(cfg);
+}
+
+int config_store_serial_mode(const gw_config_t *cfg, const char *mode)
+{
+    snprintf(stored_serial_mode, sizeof(stored_serial_mode), "%s", mode);
     return store_settings(cfg);
 }
 

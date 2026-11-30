@@ -75,6 +75,18 @@
             "problemMatcher": []
         },
         {
+            "label": "PFC: COM1 interface RS-232 / RS-485 (set)",
+            "type": "shell",
+            "command": "tools/kbus-status.sh ${input:pfcIp} --com1-mode ${input:com1Mode}",
+            "problemMatcher": []
+        },
+        {
+            "label": "PFC: COM1 baud rate, format, frame gap (set)",
+            "type": "shell",
+            "command": "tools/kbus-status.sh ${input:pfcIp} --com1 ${input:com1Baud} ${input:com1Format} ${input:com1Gap}",
+            "problemMatcher": []
+        },
+        {
             "label": "PFC: KBUS hang diagnosis (kbus-stall files, read only)",
             "type": "shell",
             "command": "tools/kbus-status.sh ${input:pfcIp} --stall",
@@ -82,6 +94,31 @@
         }
     ],
     "inputs": [
+        {
+            "id": "com1Baud",
+            "type": "promptString",
+            "description": "COM1 baud rate (the controller refuses what its driver does not support, see the status task: options)",
+            "default": "19200"
+        },
+        {
+            "id": "com1Format",
+            "type": "promptString",
+            "description": "COM1 format: data bits 5-8, parity N/E/O, stop bits 1/2, e.g. 8N1 or 8E1",
+            "default": "8N1"
+        },
+        {
+            "id": "com1Gap",
+            "type": "promptString",
+            "description": "COM1 frame gap in ms (1-1000): a pause this long ends a received frame",
+            "default": "10"
+        },
+        {
+            "id": "com1Mode",
+            "type": "pickString",
+            "description": "COM1 interface (a PFC300 has RS-485 only; check the wiring before switching)",
+            "options": ["rs485", "rs232"],
+            "default": "rs485"
+        },
         {
             "id": "pfcIp",
             "type": "promptString",

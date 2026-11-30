@@ -73,16 +73,24 @@
       <div class="wbm-page" id="page-status-serial">
         <h2 class="page">COM1</h2>
         <p class="note">The gateway forwards COM1 transparently over MQTT (<code>kbus/serial/com1/...</code>): every received
-          frame is one <code>rx</code> message, <code>tx/set</code> sends bytes as they are. The settings are made on the
-          client side: CODESYS publishes them (<code>baudrate/set</code>, <code>format/set</code>, <code>framegap/set</code>);
-          this page only shows them (read only). RS-232 / RS-485 is set in the WBM (Interfaces &gt; Serial Interface, owner "None").</p>
+          frame is one <code>rx</code> message, <code>tx/set</code> sends bytes as they are. The settings come from
+          the client (CODESYS publishes <code>mode/set</code>, <code>baudrate/set</code>, <code>format/set</code>,
+          <code>framegap/set</code>) or, after login, from this page: the values below then become selection lists with
+          the choices this controller supports (a PFC300 has RS-485 only). The owner of the serial interface in the WBM must be "None".</p>
         <p class="note" id="ser-off" style="display:none">COM1 is off in the gateway (SERIAL_DEVICE empty), or the gateway has not published it yet.</p>
         <div class="form collapsible" id="ser-form"><span class="title">Communication Parameters</span><div class="body">
           <div class="field"><label>State</label><div class="control" id="ser-open">–</div></div>
-          <div class="field"><label>Baud Rate</label><div class="control value" id="ser-baud">–</div></div>
-          <div class="field"><label>Format</label><div class="control value" id="ser-format">–</div></div>
-          <div class="field"><label>Frame Gap</label><div class="control value" id="ser-gap"
-            title="A pause of this length ends a received frame">–</div></div>
+          <!-- not logged in: the values as text; logged in: the same rows become selection lists -->
+          <div class="field"><label>Interface</label><div class="control"><span class="value" id="ser-mode">–</span>
+            <select id="ser-mode-sel" class="ser-ed"></select></div></div>
+          <div class="field"><label>Baud Rate</label><div class="control"><span class="value" id="ser-baud">–</span>
+            <select id="ser-baud-sel" class="ser-ed"></select></div></div>
+          <div class="field"><label>Format</label><div class="control"><span class="value" id="ser-format">–</span>
+            <span class="ser-ed ser-fmt"><select id="ser-bits-sel" title="data bits"></select><select id="ser-par-sel" title="parity"></select><select id="ser-stop-sel" title="stop bits"></select></span></div></div>
+          <div class="field"><label>Frame Gap</label><div class="control" title="A pause of this length ends a received frame"><span class="value" id="ser-gap">–</span>
+            <span class="ser-ed"><input type="number" id="ser-gap-in" min="1" max="1000" step="1"> ms</span></div></div>
+          <div class="buttons ser-ed" id="ser-edit"><span id="ser-opt-note"></span><button class="w action" id="ser-apply"
+            title="kbus/serial/com1/mode/set, baudrate/set, format/set, framegap/set (login): stored, also after a restart">Apply</button></div>
         </div></div>
         <div class="form collapsible" id="ser-mon"><span class="title">Monitor</span><div class="body">
           <div class="field"><label>Sent / Received</label><div class="control value" id="ser-counts">–</div></div>
@@ -94,7 +102,7 @@
           <table class="grid"><thead><tr><th>Received</th><th>Bytes</th><th>Frame</th></tr></thead>
             <tbody id="ser-rx"></tbody></table>
         </div></div>
-        <p class="note">The last 10 frames received while this page is open; non-printable bytes are shown as <code>&lt;XX&gt;</code> (hex).</p>
+        <p class="note">The last frame received while this page is open; non-printable bytes are shown as <code>&lt;XX&gt;</code> (hex).</p>
       </div>
 
       <!-- MQTT / Topics -->

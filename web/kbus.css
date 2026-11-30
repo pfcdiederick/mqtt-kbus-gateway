@@ -118,6 +118,10 @@ table.grid td.edit { cursor: text; text-decoration: underline dotted var(--green
 table.grid td.edit:hover { background: rgba(139, 182, 59, 0.08); }
 table.grid td.edit:focus { outline: 1px solid var(--green-dark); background: #fff; text-decoration: none; }
 #ctlnote { color: var(--green-dark); font-size: 12px; margin-left: auto; }
+/* COM1: logged in, the values become selection lists in the same rows */
+.ser-fmt { display: inline-flex; gap: 6px; } .ser-fmt select { width: auto; }
+#ser-gap-in { width: 90px; }
+#ser-opt-note { color: rgb(120, 120, 120); font-size: 12px; margin-right: auto; }
 #takectl { margin-left: auto; }
 #ctlnote:not(:empty) + #takectl { margin-left: 0; }
 .stale #ttable { opacity: .6; }

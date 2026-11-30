@@ -53,7 +53,7 @@ const bus = {};                                      // <prefix>/bus/<name>
 let stats = {}, modules = [], gwStatus = null;
 const bridges = {};                                  // <name> -> online|offline, "" = the bridge itself
 const ser = {};                                      // <prefix>/serial/com1/<name> (open, baudrate, ...)
-let serStats = {}, serRx = [];                       // statistics; last received frames [{time, bytes}]
+let serStats = {}, serRx = [];                       // statistics; the last received frame [{time, bytes}]
 const topics = new Map();                            // topic -> {text, time}
 let layoutKey = "", dirty = false, topicsDirty = false;
 
@@ -79,7 +79,7 @@ function onMessage(topic, payload) {
       if (rest[1] === "statistics") { try { stats = deleted ? {} : JSON.parse(text); } catch (e) { stats = {}; } }
     } else if (rest[0] === "serial" && rest[1] === "com1" && rest.length === 3) {
       if (rest[2] === "rx") {
-        if (!deleted) { serRx.unshift({ time: Date.now(), bytes: payload }); serRx.length = Math.min(serRx.length, 10); }
+        if (!deleted) serRx = [{ time: Date.now(), bytes: payload }];      // only the last frame (Modbus etc.: no long list)
       } else {
         ser[rest[2]] = deleted ? undefined : text;
         if (rest[2] === "statistics") { try { serStats = deleted ? {} : JSON.parse(text); } catch (e) { serStats = {}; } }
@@ -140,6 +140,36 @@ function render() {
 }
 
 // ---- COM1 ----------------------------------------------------------------------------
+// The choices offered are what the driver of THIS controller accepts (kbus/serial/com1/options,
+// probed by kbus-gateway when it opens the port), so they differ per PFC.
+function serOptions() { try { return JSON.parse(ser.options || "{}"); } catch (e) { return {}; } }
+function fillSelect(id, values, current, label) {
+  const el = $(id), key = values.join() + "|" + current;
+  if (document.activeElement === el || el.dataset.k === key) return;
+  el.innerHTML = values.map(v => `<option value="${v}"${String(v) === String(current) ? " selected" : ""}>${label ? label(v) : v}</option>`).join("");
+  el.dataset.k = key;
+}
+function renderSerialEdit() {
+  const o = serOptions(), f = ser.format || "", parName = { N: "no parity", E: "even", O: "odd" };
+  let modes = [];
+  try { modes = JSON.parse(ser.modes || "[]"); } catch (e) { modes = []; }
+  // editable: logged in, not read-only, and the gateway has published what this controller supports
+  const edit = !!auth && !READONLY && Array.isArray(o.baudrates) && o.baudrates.length > 0;
+  const show = (el, on) => { el.style.display = on ? "" : "none"; };
+  document.querySelectorAll(".ser-ed").forEach(el => show(el, edit));
+  show($("ser-mode-sel"), edit && modes.length > 1);             // PFC300: RS-485 only, nothing to choose
+  show($("ser-mode"), !(edit && modes.length > 1));
+  for (const id of ["ser-baud", "ser-format", "ser-gap"]) show($(id), !edit);
+  if (!edit) return;
+  fillSelect("ser-baud-sel", o.baudrates, ser.baudrate, v => v + " baud");
+  fillSelect("ser-bits-sel", o.databits || [], f[0], v => v + " data bits");
+  fillSelect("ser-par-sel", o.parity || [], f[1], v => parName[v] || v);
+  fillSelect("ser-stop-sel", o.stopbits || [], f[2], v => v + " stop bit" + (v == 2 ? "s" : ""));
+  if (document.activeElement !== $("ser-gap-in") && $("ser-gap-in").dataset.v !== ser.framegap) {
+    $("ser-gap-in").value = ser.framegap || ""; $("ser-gap-in").dataset.v = ser.framegap;
+  }
+  $("ser-opt-note").textContent = "Choices: what this controller supports";
+}
 // bytes -> readable: printable ASCII as is, every other byte as <XX>
 const showBytes = b => [...b].map(x => x >= 0x20 && x < 0x7f ? String.fromCharCode(x)
   : "<" + x.toString(16).toUpperCase().padStart(2, "0") + ">").join("");
@@ -151,10 +181,16 @@ function renderSerial() {
   const open = ser.open === "true";
   $("ser-open").className = "control " + (open ? "ok-text" : "bad-text");
   $("ser-open").textContent = open ? "open" : "not open (device missing, or used by another program)";
+  const names = { rs232: "RS-232", rs485: "RS-485" };
+  $("ser-mode").textContent = names[ser.mode] || (ser.mode === "unknown" ? "cannot be read (driver)" : "–");
+  let modes = [];
+  try { modes = JSON.parse(ser.modes || "[]"); } catch (e) { modes = []; }
+  fillSelect("ser-mode-sel", modes, ser.mode, m => names[m] || m);
   const f = ser.format || "", parity = { N: "none", E: "even", O: "odd" }[f[1]] || "?";
   $("ser-baud").textContent = ser.baudrate ? ser.baudrate + " baud" : "–";
   $("ser-format").textContent = f ? `${f}  (${f[0]} data bits, parity ${parity}, ${f[2]} stop bit${f[2] === "2" ? "s" : ""})` : "–";
   $("ser-gap").textContent = ser.framegap ? ser.framegap + " ms" : "–";
+  renderSerialEdit();
   const s = serStats;
   $("ser-counts").textContent = s.txBytes != null ? `${s.txBytes} / ${s.rxBytes} bytes` : "–";
   $("ser-frames").textContent = s.frames != null ? `${s.frames} / ${s.dropped} / ${s.errors}` : "–";
@@ -369,6 +405,7 @@ async function ensureLogin(why) { return auth ? true : openLogin(why); }
 
 function showLogin() {
   document.body.classList.toggle("logged-in", !!auth);
+  if (typeof schedule === "function" && document.readyState !== "loading") schedule();   // COM1 rows: text <-> lists
   led("led-login", auth ? "green" : "yellow", auth ? `Logged in as ${authUser}` : "Not logged in: Reset Statistics is hidden");
   $("login-label").textContent = auth ? "Logout" : "Login";
   $("login-btn").classList.toggle("on", !!auth);
@@ -476,6 +513,23 @@ document.addEventListener("DOMContentLoaded", async () => {
     publish("bus/cycletime/set", v, `Cycle time ${v} ms`).then(ok => { if (ok) $("cyc").value = ""; });
   });
   $("reset").addEventListener("click", () => publish("bus/resetstatistics/set", true, "Reset Statistics"));
+  $("ser-apply").addEventListener("click", async () => {
+    const baud = Number($("ser-baud-sel").value);
+    const fmt = $("ser-bits-sel").value + $("ser-par-sel").value + $("ser-stop-sel").value;
+    const gap = Number($("ser-gap-in").value);
+    if (!Number.isInteger(gap) || gap < 1 || gap > 1000) return msg("Frame gap: whole number 1..1000 ms.");
+    const todo = [], mode = $("ser-mode-sel").value, names = { rs232: "RS-232", rs485: "RS-485" };
+    if ($("ser-mode-sel").style.display !== "none" && mode && mode !== ser.mode)
+      todo.push(["serial/com1/mode/set", mode, `COM1 interface ${names[mode] || mode}`]);
+    if (String(baud) !== ser.baudrate) todo.push(["serial/com1/baudrate/set", baud, `COM1 ${baud} baud`]);
+    if (fmt !== ser.format) todo.push(["serial/com1/format/set", fmt, `COM1 format ${fmt}`]);
+    if (String(gap) !== ser.framegap) todo.push(["serial/com1/framegap/set", gap, `COM1 frame gap ${gap} ms`]);
+    if (!todo.length) return msg("COM1: nothing changed.", true);
+    const wiring = todo.some(x => x[0].endsWith("mode/set")) ? " RS-232 and RS-485 use different signal levels: check the wiring." : "";
+    if (!confirm(`Change COM1: ${todo.map(x => x[2].slice(5)).join(", ")}? The connected device must use the same settings.${wiring}`)) return;
+    for (const [t, v, what] of todo) if (!await publish(t, v, what, true)) return;
+    msg(`COM1: ${todo.map(x => x[2].slice(5)).join(", ")}: done.`, true);
+  });
   $("ser-send").addEventListener("click", () => {
     const t = $("ser-tx").value.replace(/\\r/g, "\r").replace(/\\n/g, "\n")
       .replace(/\\x([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));

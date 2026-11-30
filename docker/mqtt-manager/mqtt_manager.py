@@ -265,6 +265,16 @@ WRITABLE = [
     # COM1 test send: the bytes as they are (binary), not JSON. The COM1 settings are NOT
     # writable here: they are set by the client (CODESYS).
     (re.compile(r"^serial/com1/tx/set$"), _com1_bytes, False, lambda v: v.encode("latin-1")),
+    # COM1 interface RS-232 / RS-485 (the gateway refuses what the controller cannot): login
+    (re.compile(r"^serial/com1/mode/set$"), lambda v: v in ("rs232", "rs485"), True, lambda v: v.encode()),
+    # COM1 communication parameters (login); the gateway checks them against what the
+    # driver of this controller accepts (kbus/serial/com1/options) and answers on kbus/error
+    (re.compile(r"^serial/com1/baudrate/set$"), lambda v: isinstance(v, int) and not isinstance(v, bool) and 50 <= v <= 4000000,
+     True, lambda v: str(v).encode()),
+    (re.compile(r"^serial/com1/format/set$"), lambda v: isinstance(v, str) and re.fullmatch(r"[5-8][NEO][12]", v) is not None,
+     True, lambda v: v.encode()),
+    (re.compile(r"^serial/com1/framegap/set$"), lambda v: isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 1000,
+     True, lambda v: str(v).encode()),
 ]
 
 
@@ -417,7 +427,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not rule[1](value):
             return self.send_json(400, {"error": f"invalid value for {topic}: {json.dumps(value)}"})
         if rule[2] and not SETTINGS.verify(self.auth_header()):
-            return self.login_required("writing outputs" if topic[:3] in ("do/", "ao/") else "Reset Statistics")
+            return self.login_required("writing outputs" if topic[:3] in ("do/", "ao/")
+                                       else "changing the COM1 settings" if topic.startswith("serial/")
+                                       else "Reset Statistics")
         full = f"{TOPIC_PREFIX}/{topic}"
         payload = rule[3](value) if len(rule) > 3 else json.dumps(value)
         try:
