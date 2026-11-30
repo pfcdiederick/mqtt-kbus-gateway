@@ -311,7 +311,7 @@ class Gateway:
         os.write(self.master, data)
 
 
-SERIAL_TOPICS = ("open", "baudrate", "format", "framegap", "statistics")
+SERIAL_TOPICS = ("open", "baudrate", "format", "framegap", "statistics", "mode", "modes", "options")
 
 
 def serial(b, a):
@@ -325,6 +325,15 @@ def serial(b, a):
         check("serial/com1/open true", lambda: b.wait("serial/com1/open", lambda v: v == "true"))
         for t, want in (("baudrate", "19200"), ("format", "8E1"), ("framegap", "10")):
             check(f"serial/com1/{t} {want}", lambda t=t, w=want: b.wait(f"serial/com1/{t}", lambda v: v == w))
+        # interface mode: a pty has no RS-485 settings -> unknown, cannot be switched
+        check("serial/com1/mode unknown on a pty", lambda: b.wait("serial/com1/mode", lambda v: v == "unknown"))
+        check("serial/com1/modes [] on a pty", lambda: b.wait("serial/com1/modes", lambda v: v == "[]"))
+        check("serial/com1/options: probed baud rates and formats",
+              lambda: b.wait("serial/com1/options", lambda v: v and 19200 in json.loads(v)["baudrates"] and 8 in json.loads(v)["databits"]))
+        for payload, part in (("rs485", "cannot be switched"), ("rs422", "rs232 or rs485")):
+            b.errors.clear()
+            b.set("serial/com1/mode/set", payload)
+            check(f"mode/set {payload} rejected", lambda p=part: p in b.wait_error("serial/com1/mode/set") or (_ for _ in ()).throw(AssertionError(b.errors)))
 
         data = b"\x00\x01AB\xff\r\n\x7f\x80"
         b.set("serial/com1/tx/set", data)

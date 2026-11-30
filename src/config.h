@@ -40,6 +40,8 @@ typedef struct {
     int         serial_baud;     // SERIAL_BAUD      (default 19200)
     char        serial_format[4];// SERIAL_FORMAT    (default 8E1: data bits, parity N/E/O, stop bits)
     int         serial_frame_gap_ms; // SERIAL_FRAME_GAP_MS (default 10): a pause this long ends a frame
+    char        serial_mode[8];  // SERIAL_MODE      (default "": as set in the firmware/WBM): rs232 | rs485;
+                                 //   a value written to <prefix>/serial/com1/mode/set is stored and wins
                                  //   values written to <prefix>/serial/com1/.../set are stored in
                                  //   settings_store and win over these
     int         rt_priority;     // KBUS_PRIORITY    (default 40, SCHED_FIFO; 0 = no real-time)
@@ -57,5 +59,6 @@ void config_log(const gw_config_t *cfg);
 int  config_load_stored(gw_config_t *cfg);
 int  config_store_cycle(const gw_config_t *cfg, int cycle_ms);
 int  config_store_serial(const gw_config_t *cfg, int baud, const char *format, int frame_gap_ms);
+int  config_store_serial_mode(const gw_config_t *cfg, const char *mode);
 
 #endif

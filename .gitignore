@@ -20,3 +20,11 @@ build-ipk/
 
 # Docker image archives (tools/deploy-docker.sh)
 build-docker/
+
+# CODESYS caches and per-user files next to a project (the .project itself is kept)
+*.opt
+*.bootinfo
+*.bootinfo_guids
+*.compileinfo
+*.precompilecache
+*.~u

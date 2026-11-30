@@ -327,6 +327,9 @@ kbus/bus/cycletime                  1..40                  ms
 kbus/bus/configversion              1, 2, ...              +1 for every bus scan: modules/channels changed
 kbus/bus/statistics                 {..}                   every MQTT_STATS_S (3.4)
 kbus/serial/com1/open               true | false           COM1 device open (5)
+kbus/serial/com1/mode               rs232 | rs485          COM1 interface as the driver has it now (unknown: not readable)
+kbus/serial/com1/modes              ["rs232","rs485"]      interfaces this controller supports (PFC300: ["rs485"])
+kbus/serial/com1/options            {"baudrates":[..],..}  baud rates, data bits, parity, stop bits the driver of this controller accepts
 kbus/serial/com1/baudrate           19200                  current COM1 settings
 kbus/serial/com1/format             8E1
 kbus/serial/com1/framegap           10                     ms
@@ -350,6 +353,7 @@ kbus/serial/com1/tx/set             1..512 bytes (binary)  send on COM1 as they 
 kbus/serial/com1/baudrate/set       9600                   COM1 settings: stored, survive a restart
 kbus/serial/com1/format/set         8N1
 kbus/serial/com1/framegap/set       20
+kbus/serial/com1/mode/set           rs232 | rs485          switch the COM1 interface: stored, survives a restart
 ```
 
 Values are **raw** process-image values: for a 750-559 (0–10 V), 32767 =
@@ -665,9 +669,27 @@ meter, ...) is implemented in the client, e.g. CODESYS.
   values. A value written there wins over `SERIAL_BAUD`, `SERIAL_FORMAT`,
   `SERIAL_FRAME_GAP_MS` and survives a restart. Invalid values are answered
   on `kbus/error`. The KBUS Manager page only shows them.
-- **RS-232 / RS-485** is chosen in the WBM (*Interfaces > Serial Interface*);
-  the owner of the interface must be **None**, so that kbus-gateway can open
-  it (exclusively). The RS-485 direction is switched by the driver.
+- **RS-232 / RS-485**: `kbus/serial/com1/mode/set` = `rs232` or `rs485`,
+  also on the KBUS Manager page (*Status > COM1*, after login) and with
+  `tools/kbus-status.sh <pfc> --com1-mode rs485`. kbus-gateway switches the
+  driver's RS-485 mode of the port like the firmware's libwserial
+  (`TIOCSRS485`), at once and at every reopen; the choice is stored in
+  `KBUS_SETTINGS_STORE` (`SERIAL_MODE`). `kbus/serial/com1/mode` shows what the
+  driver has now, `kbus/serial/com1/modes` what the controller supports: a
+  **PFC300 has RS-485 only** (RS-232 is refused there, detected by its
+  architecture); a PFC100/PFC200 has both. Without a stored choice the
+  setting of the WBM (*Interfaces > Serial Interface*) applies. RS-232 and
+  RS-485 use different signal levels: check the wiring before switching
+  (RS-232: TxD/RxD crossed + GND; RS-485: A to A, B to B).
+- **What this controller supports**: when kbus-gateway opens COM1 it tries
+  every baud rate (300 … 921600), data bits (5–8), parity (N/E/O) and stop
+  bits (1/2) on the driver and reads them back; the result is
+  `kbus/serial/com1/options`. `baudrate/set` and `format/set` with a value
+  the driver does not accept are refused. The KBUS Manager page offers only
+  these values.
+- The owner of the serial interface in the WBM must be **None**, so that
+  kbus-gateway can open it (exclusively). The RS-485 direction is switched by
+  the driver.
 - **Off**: `SERIAL_DEVICE=""` (default in simulation): no serial topics;
   retained ones of an earlier run are deleted. With `MQTT_WRITE_ENABLE=0` no
   serial `/set` topics are subscribed.
@@ -697,7 +719,7 @@ tools/deploy-docker.sh 192.168.1.17 --mosquitto --manager --no-gateway
 
 | Tab | Page | Content |
 |---|---|---|
-| Status | COM1 | communication parameters (state, baud rate, format, frame gap), **read only** (set by the client); monitor: bytes, frames, dropped, errors, the last 10 received frames, test send |
+| Status | COM1 | communication parameters (state, interface, baud rate, format, frame gap); **after login the values become selection lists** with the choices this controller supports (*Apply*); monitor: bytes, frames, dropped, errors, the last received frame, test send |
 | | KBUS | state, kbus-gateway online/offline, cycle time, cycles, errors, configuration version, version, write watchdog; timing (exchange, max. exchange, max. wake-up delay, overruns, real-time); *Reset Statistics* (login), *Rescan KBUS* |
 | | Modules | `kbus/modules`: position, name, type code, channels |
 | MQTT | Topics | every topic received (`kbus/#`, `bridge/status`, `bridge/+/status`) with value and time, filter; all DI/DO/AI/AO, the 750-450 temperatures and the 750-671 state. Command topics (`…/set`) are not listed |
@@ -994,6 +1016,7 @@ variables through `GW_ENV` (2.8).
 | `SERIAL_BAUD` | `19200` | 1200 … 230400 (standard rates); `baudrate/set` wins |
 | `SERIAL_FORMAT` | `8E1` | data bits 5–8, parity N/E/O, stop bits 1/2; `format/set` wins |
 | `SERIAL_FRAME_GAP_MS` | `10` | 1–1000: a pause this long ends a received frame; `framegap/set` wins |
+| `SERIAL_MODE` | `""` | `rs232` or `rs485`; empty = the WBM setting applies; `mode/set` wins. A PFC300 is always RS-485 |
 
 **Other**
 
@@ -1151,6 +1174,7 @@ same steps.
 | Symptom | Cause / fix |
 |---|---|
 | `COM1: cannot open /dev/serial` / `serial/com1/open` = `false` | the serial interface has another owner in the WBM (*Interfaces > Serial Interface*: set **None**), another program uses it, or the container has no `/dev/serial` (deploy again) |
+| COM1 receives nothing, or only garbage at every baud rate | wrong interface (`kbus/serial/com1/mode`), or the wiring: RS-232 needs TxD/RxD crossed and GND; on RS-485, A and B swapped gives bit-inverted garbage |
 | Frames split in two, or two frames in one `rx` message | `framegap` too small / too large for the device (5) |
 | `dropped` increasing | the broker connection was away, or the frames come faster than they can be published |
 
@@ -1227,6 +1251,7 @@ same steps.
 | PFC300 750-8302, FW 04.09.01(31), node 8DO + 750-495 (18-11-2026) | all as containers next to CODESYS without KBUS: 0 errors, 0 overruns at 5 ms (exchange max 1.97 ms, wake-up delay max 82 µs); `test-mqtt.py node` and `write --do 1` over the network; the simulation suite on the PFC; mqtt-bridge from a Home Assistant broker; KBUS Manager page with live data |
 | PFC300, FW 04.08.09(30), node 8DO + 750-657 + 750-450 + 750-671 | 750-450 temperatures; write watchdog on a real DO; 750-671 state; register reads (`ai/<n>/status`, `reg/get` on 750-450 and 750-657, refusals, rescan while reading) with unchanged KBUS statistics (0 errors, 0 overruns, longest cycle 2.7 ms) |
 | PFC200 750-8212, FW 04.09.01(31), node 8DI + 8DO + 750-652 (27-11-2026) | kbus-gateway, kbus-mosquitto and mqtt-manager as armv7 containers next to CODESYS in a container without KBUS: 0 errors at 5 ms (exchange 2.2 ms). The bus sometimes stops after a while on this single-core controller (not on the PFC300s): cause still open, the hang detector (3.4.1) records it |
+| PFC200 192.168.1.17 (30-11-2026) | COM1 (RS-485) ↔ 750-652 on the same node: `HELLO` and `WAGO652` in both directions at 19200 8N1; COM1 switched RS-232 ↔ RS-485 over MQTT (3.5.0); on both PFC300s RS-232 is refused |
 | PC, simulation node | hang detector (3.4.1): a hanging bus call gives `kbus/bus/healthy` = `false` and two diagnosis files, "running again" when it continues; no measurable CPU or memory cost on a PFC300 (4.3 % of one core before and after) |
 | Build | the arm64 package and all arm64 images build with the WAGO toolchain |
 | PC, mqtt-iec104 (2026-11-22) | `tests/test-iec104.py`: 22 checks with a c104 IEC 104 client against mosquitto 2.0.20; image builds for arm64 and amd64 |
@@ -1264,7 +1289,8 @@ same steps.
    2026-11-20; before that a read-only monitor at `/mqtt`).
 4. **3.3: COM1**, module descriptors (750-450), the 750-671 driver and the
    write watchdog. **3.4: register reads** (`ai/<n>/status`, `reg/get`). **3.4.1: hang detector** with diagnosis files (diagnosis only, no automatic
-   recovery) and `tools/kbus-status.sh`.
+   recovery) and `tools/kbus-status.sh`. **3.5.0: COM1 interface RS-232 /
+   RS-485** over MQTT and on the KBUS Manager page.
 5. **mqtt-iec104**: IEC 104 gateway with a YAML mapping, based on the
    standalone `docker-mqtt-104` project; **mqtt-modbus**: Modbus TCP
    bridge with a YAML configuration, based on `docker-mqtt-modbus`.

@@ -59,6 +59,7 @@ static struct {
 
     // serial interface COM1: <prefix>/serial/com1/... (values last published)
     serial_snapshot_t ser_pub;
+    char     ser_opts[320];                             // serial/com1/options last published
     int      ser_valid;                                 // ser_pub holds published values
     int64_t  next_ser_stats_ms;
 
@@ -229,6 +230,40 @@ static void publish_serial(int64_t now)
     char v[256];
     if (all || s.open != o->open)
         pub("serial/com1/open", s.open ? "true" : "false", 1);
+    if (all || s.mode != o->mode)
+        pub("serial/com1/mode", serial_mode_name(s.mode), 1);
+    // what the driver of this controller accepts (probed when the port opens)
+    long bl[16];
+    const size_t nb = serial_baud_list(bl, 16);
+    uint16_t ob;
+    uint8_t op, os;
+    serial_format_options(&ob, &op, &os);
+    if (nb > 0) {
+        char o[320];
+        size_t k = (size_t)snprintf(o, sizeof(o), "{\"baudrates\":[");
+        for (size_t i = 0; i < nb; ++i)
+            k += (size_t)snprintf(o + k, sizeof(o) - k, "%s%ld", i ? "," : "", bl[i]);
+        k += (size_t)snprintf(o + k, sizeof(o) - k, "],\"databits\":[");
+        for (int n = 5, f = 1; n <= 8; ++n)
+            if (ob & (1u << n)) { k += (size_t)snprintf(o + k, sizeof(o) - k, "%s%d", f ? "" : ",", n); f = 0; }
+        k += (size_t)snprintf(o + k, sizeof(o) - k, "],\"parity\":[");
+        for (int i = 0, f = 1; i < 3; ++i)
+            if (op & (1u << i)) { k += (size_t)snprintf(o + k, sizeof(o) - k, "%s\"%c\"", f ? "" : ",", "NEO"[i]); f = 0; }
+        k += (size_t)snprintf(o + k, sizeof(o) - k, "],\"stopbits\":[");
+        for (int i = 1, f = 1; i <= 2; ++i)
+            if (os & (1u << i)) { k += (size_t)snprintf(o + k, sizeof(o) - k, "%s%d", f ? "" : ",", i); f = 0; }
+        snprintf(o + k, sizeof(o) - k, "],\"framegap\":[1,1000]}");
+        if (all || strcmp(o, m.ser_opts) != 0) {
+            pub("serial/com1/options", o, 1);
+            snprintf(m.ser_opts, sizeof(m.ser_opts), "%s", o);
+        }
+    }
+    if (all || s.modes != o->modes) {
+        snprintf(v, sizeof(v), "[%s%s%s]", (s.modes & (1 << SERIAL_MODE_RS232)) ? "\"rs232\"" : "",
+                 (s.modes & (1 << SERIAL_MODE_RS232)) && (s.modes & (1 << SERIAL_MODE_RS485)) ? "," : "",
+                 (s.modes & (1 << SERIAL_MODE_RS485)) ? "\"rs485\"" : "");
+        pub("serial/com1/modes", v, 1);
+    }
     if (all || s.baud != o->baud) {
         snprintf(v, sizeof(v), "%u", (unsigned)s.baud);
         pub("serial/com1/baudrate", v, 1);
@@ -1113,7 +1148,7 @@ static void on_serial(const char *t, const char *sub, const char *p, size_t len,
     const int num_ok = ok_tok && end != tok && *end == '\0';
     if (strcmp(what, "baudrate") == 0) {
         if (!num_ok || serial_valid_baud(v) != 0) {
-            reply_error(t, "expected a baud rate: 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400");
+            reply_error(t, "expected a baud rate this controller supports (kbus/serial/com1/options)");
             return;
         }
         if ((uint32_t)v != cur.baud) {
@@ -1125,7 +1160,7 @@ static void on_serial(const char *t, const char *sub, const char *p, size_t len,
         for (char *c = tok; ok_tok && *c; ++c)
             *c = (char)toupper((unsigned char)*c);
         if (!ok_tok || serial_valid_format(tok, strlen(tok)) != 0) {
-            reply_error(t, "expected a format like 8E1: data bits 5..8, parity N/E/O, stop bits 1/2");
+            reply_error(t, "expected a format like 8E1 that this controller supports (kbus/serial/com1/options)");
             return;
         }
         if (strcmp(tok, cur.format) != 0) {
@@ -1143,8 +1178,29 @@ static void on_serial(const char *t, const char *sub, const char *p, size_t len,
             config_store_serial(m.cfg, 0, NULL, (int)v);
             LOG_INFO("COM1 frame gap %u -> %ld ms (%s)", (unsigned)cur.frame_gap_ms, v, t);
         }
+    } else if (strcmp(what, "mode") == 0) {
+        for (char *c = tok; ok_tok && *c; ++c)
+            *c = (char)tolower((unsigned char)*c);
+        const int mode = ok_tok ? serial_parse_mode(tok) : -1;
+        if (mode < 0) {
+            reply_error(t, "expected rs232 or rs485");
+            return;
+        }
+        if (!(cur.modes & (1 << mode))) {
+            reply_error(t, cur.modes ? "this controller does not support this interface (PFC300: RS-485 only)"
+                                     : "the interface of this port cannot be switched (no RS-485 support in the driver)");
+            return;
+        }
+        if (mode != cur.mode) {
+            if (serial_set_mode(mode) != 0) {
+                reply_error(t, "the driver did not switch the interface");
+                return;
+            }
+            config_store_serial_mode(m.cfg, serial_mode_name(mode));
+            LOG_INFO("COM1 interface %s -> %s (%s)", serial_mode_name(cur.mode), serial_mode_name(mode), t);
+        }
     } else {
-        reply_error(t, "unknown COM1 command (tx, baudrate, format, framegap)");
+        reply_error(t, "unknown COM1 command (tx, baudrate, format, framegap, mode)");
     }
 }
 

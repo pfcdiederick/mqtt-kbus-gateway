@@ -21,8 +21,13 @@
 #define SERIAL_BUF      512     // longest frame, longest transmit (bytes)
 #define SERIAL_QUEUE    64      // complete frames waiting for the MQTT thread
 
+// Interface mode of COM1 (Linux RS-485 settings of the port, as libwserial of the firmware).
+enum { SERIAL_MODE_UNKNOWN = 0, SERIAL_MODE_RS232 = 1, SERIAL_MODE_RS485 = 2 };
+
 typedef struct {
     int      enabled;            // SERIAL_DEVICE set
+    int      mode;               // SERIAL_MODE_* as the port is set now (UNKNOWN: no RS-485 ioctl)
+    int      modes;              // supported: bit SERIAL_MODE_RS232 / SERIAL_MODE_RS485 (0 = cannot be set)
     int      open;               // device open
     uint32_t baud;
     char     format[4];          // e.g. "8E1"
@@ -39,8 +44,19 @@ void serial_snapshot(serial_snapshot_t *s);
 // Validate settings: 0 = ok.
 int  serial_valid_baud(long baud);
 int  serial_valid_format(const char *fmt, size_t len);
+// What the driver of this controller accepts (probed when the port opens; empty before):
+// the baud rates, and bit masks of data bits (bit n), parity (bit 0/1/2 = N/E/O), stop bits (bit 1/2).
+size_t serial_baud_list(long *out, size_t cap);
+void   serial_format_options(uint16_t *bits, uint8_t *parity, uint8_t *stop);
 // Apply new settings (any of them; baud 0 / fmt NULL / gap 0 = unchanged). 0 = ok.
 int  serial_configure(uint32_t baud, const char *fmt, uint32_t gap_ms);
+
+// Interface mode: "rs232" / "rs485" -> SERIAL_MODE_*, -1 = unknown text.
+int         serial_parse_mode(const char *s);
+const char *serial_mode_name(int mode);
+// Switch the interface (applied at once and at every reopen). 0 = ok, -1 = not supported
+// by this controller (e.g. RS-232 on a PFC300) or the driver refused it.
+int  serial_set_mode(int mode);
 
 // Send bytes (blocks until written or 2 s). 0 = ok, -1 = port not open / write failed.
 int  serial_write(const uint8_t *data, size_t len);
